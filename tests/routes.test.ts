@@ -10,8 +10,9 @@ describe('parseRoute', () => {
     expect(parseRoute(routes.camera)).toEqual({ name: 'practice', param: 'camera', sub: undefined });
     expect(parseRoute(routes.cameraSign('10'))).toEqual({ name: 'practice', param: 'camera', sub: '10' });
     expect(parseRoute(routes.cameraNumbers)).toEqual({ name: 'practice', param: 'camera', sub: 'numbers' });
-    expect(parseRoute(routes.signFive)).toEqual({ name: 'practice', param: 'sign-five', sub: undefined });
-    expect(parseRoute(routes.sums)).toEqual({ name: 'practice', param: 'sums', sub: undefined });
+    expect(parseRoute(routes.play)).toEqual({ name: 'play', param: undefined, sub: undefined });
+    expect(parseRoute(routes.signFive)).toEqual({ name: 'play', param: 'sign-five', sub: undefined });
+    expect(parseRoute(routes.sums)).toEqual({ name: 'play', param: 'sums', sub: undefined });
     expect(parseRoute(routes.read)).toEqual({ name: 'practice', param: 'read', sub: undefined });
     expect(parseRoute(routes.readFree)).toEqual({ name: 'practice', param: 'read', sub: 'free' });
     expect(parseRoute(routes.readLevel('numbers-2'))).toEqual({ name: 'practice', param: 'read', sub: 'numbers-2' });
@@ -36,7 +37,7 @@ describe('parseRoute', () => {
     expect(parseRoute('#/fingerspelling').redirect).toBe('#/practice');
     expect(parseRoute('#/fingerspelling/read/letters-1').redirect).toBe('#/practice/read/letters-1');
     expect(parseRoute('#/fingerspelling/spell').redirect).toBe('#/practice/spell');
-    expect(parseRoute('#/fingerspelling/sums').redirect).toBe('#/practice/sums');
+    expect(parseRoute('#/fingerspelling/sums').redirect).toBe('#/play/sums');
     expect(parseRoute('#/dashboard').redirect).toBe('#/progress');
     // Settings was a section of the dashboard, then of Progress; now it is its own page.
     expect(parseRoute('#/dashboard/settings').redirect).toBe('#/settings');
@@ -50,6 +51,9 @@ describe('parseRoute', () => {
   it('keeps a Sign Five link that was already shared working', () => {
     expect(parseRoute('#/fingerspelling/sign-five').redirect).toBe(routes.signFive);
     expect(parseRoute('#/fingerspell/game').redirect).toBe(routes.signFive);
+    // The games were under Practice until Play had a tab of its own.
+    expect(parseRoute('#/practice/sign-five').redirect).toBe(routes.signFive);
+    expect(parseRoute('#/practice/sums').redirect).toBe(routes.sums);
   });
 
   it('redirects addresses from the first version', () => {
@@ -68,7 +72,7 @@ describe('parseRoute', () => {
 
   it('round-trips every route', () => {
     for (const r of [
-      routes.review, routes.reviewMore, routes.learn, routes.sign('a'), routes.practice, routes.camera, routes.cameraSign('10'),
+      routes.review, routes.reviewMore, routes.play, routes.learn, routes.sign('a'), routes.practice, routes.camera, routes.cameraSign('10'),
       routes.cameraNumbers, routes.read, routes.readFree, routes.readLevel('words-2'), routes.spell, routes.signFive, routes.sums,
       routes.progress, routes.lists, routes.list('l1'), routes.settings, routes.about,
     ]) {
@@ -90,6 +94,7 @@ describe('pageTitle', () => {
     expect(pageTitle(routes.readLevel('letters-1'))).toBe('Read');
     expect(pageTitle(routes.readFree)).toBe('Free reading');
     expect(pageTitle(routes.spell)).toBe('Spell');
+    expect(pageTitle(routes.play)).toBe('Play');
     expect(pageTitle(routes.signFive)).toBe('Sign Five');
     expect(pageTitle(routes.sums)).toBe('Sign the answer');
     expect(pageTitle(routes.progress)).toBe('Progress');
@@ -103,5 +108,6 @@ describe('pageTitle', () => {
     expect(pageTitle('#/fingerspell/spell')).toBe('Spell');
     expect(pageTitle('#/camera/a')).toBe('Camera practice');
     expect(pageTitle('#/dashboard')).toBe('Progress');
+    expect(pageTitle('#/practice/sign-five')).toBe('Sign Five');
   });
 });

@@ -5,7 +5,8 @@
 // and changes are saved one at a time, so a stale copy can't overwrite a newer
 // change made elsewhere.
 import { getStore } from './app';
-import type { Settings } from './types';
+import type { RoundMode, RoundStats, Settings } from './types';
+import { recordRound } from './rounds';
 
 type Source = {
   settings(): Promise<Settings>;
@@ -68,4 +69,16 @@ export function useSettingsSource(s: () => Promise<Source>): void {
   queue = Promise.resolve();
   pending = 0;
   prefs.value = undefined;
+}
+
+/**
+ * Records a finished round for a mode's results screen: rounds played, best
+ * score and day streak (lib/rounds.ts). Returns the new stats, and whether
+ * this round set a new best.
+ */
+export async function saveRound(mode: RoundMode, score: number): Promise<{ stats: RoundStats; newBest: boolean }> {
+  const s = await loadSettings();
+  const result = recordRound(s.rounds?.[mode], score);
+  await updateSettings({ rounds: { ...(prefs.value?.rounds ?? s.rounds ?? {}), [mode]: result.stats } });
+  return result;
 }

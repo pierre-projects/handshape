@@ -11,7 +11,9 @@
     buildSession, compare, confusions, isRight, LEVELS, levelById, levelState, lockedReason, MIXUPS_LEVEL,
     mixUpLetterCount, normalize, PASS, recordResult, scoreSession, SESSION_SIZE, TRACKS, type Answer, type SessionItem,
   } from '../lib/receptive';
-  import { loadSettings, mirrored, prefs, updateSettings } from '../lib/settings.svelte';
+  import { loadSettings, mirrored, prefs, saveRound, updateSettings } from '../lib/settings.svelte';
+  import { currentStreak, type RoundStats } from '../lib/rounds';
+  import Results from '../components/Results.svelte';
   import type { SpellingAttempt } from '../lib/types';
   import { createDemoLoop } from '../lib/demo.svelte';
   import DisplaySwitch from '../components/DisplaySwitch.svelte';
@@ -45,6 +47,7 @@
   let passedBefore = $state(false);
   let after: 'answer' | 'feedback' = 'answer';
   let input = $state<HTMLInputElement>();
+  let roundStats = $state<RoundStats>();
 
   /** A picture that stays up while you answer, rather than something spelled or flashed. */
   const still = level?.flashMs === 0;
@@ -142,6 +145,8 @@
       return;
     }
     phase = 'summary';
+    roundStats = undefined;
+    saveRound('read', score.correct).then((r) => (roundStats = r.stats));
     if (level && !rerun) await updateSettings({ readLevels: recordResult(prefs.value?.readLevels ?? {}, level.id, score.correct) });
   }
 
@@ -154,6 +159,9 @@
     } else if (phase === 'feedback' && go) {
       e.preventDefault();
       next();
+    } else if (phase === 'summary' && go) {
+      e.preventDefault();
+      start();
     } else if (phase === 'answer' && item?.choices) {
       // Press the letter or digit itself to pick it.
       const pick = item.choices.find((c) => c === e.key.toUpperCase());
@@ -287,23 +295,27 @@
         {/snippet}
       </DrillIntro>
     {:else if phase === 'summary'}
-      <div class="summary">
-        <p class="score" class:good={score.passed}><b>{score.correct}</b> of {score.total}</p>
-        <h2>
-          {#if rerun}
-            {score.correct === score.total ? 'All of them this time.' : 'Getting there.'}
-          {:else if score.passed && !passedBefore}
-            Level passed{#if nextUp}. “{nextUp.title}” is open{/if}.
-          {:else if score.passed}
-            Passed again.
-          {:else}
-            {PASS - score.correct} more to pass. Try again.
-          {/if}
-        </h2>
-        <p class="small muted">
-          {plural(score.clean, 'clean read')} with no replay{#if !rerun && progress[level.id]}{' · '}best {progress[level.id].best} of {SESSION_SIZE}{/if}
-        </p>
-
+      <Results
+        eyebrow={rerun ? `${level.title} · the ones you missed` : level.title}
+        title={rerun
+          ? score.correct === score.total ? 'All of them this time.' : 'Getting there.'
+          : score.passed && !passedBefore
+            ? `Level passed${nextUp ? `. “${nextUp.title}” is open` : ''}.`
+            : score.passed
+              ? 'Passed again.'
+              : `${PASS - score.correct} more to pass. Try again.`}
+        score={{ value: score.correct, total: score.total, label: 'read right' }}
+        perfect={score.correct === score.total}
+        badge={!rerun && score.passed && !passedBefore ? 'Level passed' : undefined}
+        stats={[
+          { value: score.clean, label: 'Clean reads' },
+          ...(!rerun && progress[level.id] ? [{ value: `${progress[level.id].best}/${SESSION_SIZE}`, label: 'Best here' }] : []),
+          ...(roundStats ? [{ value: currentStreak(roundStats), label: 'Day streak' }] : []),
+        ]}
+        step="read"
+        again={{ label: 'Play again', onclick: () => start(), key: 'Enter' }}
+        shareText={`Handshape ${level.title}: ${score.correct}/${score.total} fingerspelling read ${answers.map((a) => (a.correct ? '🟩' : '⬜')).join('')}`}
+      >
         {#if score.missedChars.length}
           <p class="missed-chars">
             <b>Missed most:</b>
@@ -326,18 +338,17 @@
           </ul>
         {/if}
 
-        <div class="button-row">
+        {#snippet actions()}
           {#if score.missed.length}
             <button onclick={() => start(score.missed)}>Practice the {score.missed.length === 1 ? 'one' : score.missed.length} you missed</button>
           {/if}
-          <button onclick={() => start()}>Play again</button>
           {#if score.passed && nextUp && !rerun}
-            <a class="btn primary" href={routes.readLevel(nextUp.id)}>Next: {nextUp.title}<Icon name="arrow-right" size={16} /></a>
+            <a class="btn" href={routes.readLevel(nextUp.id)}>Next level: {nextUp.title}<Icon name="arrow-right" size={16} /></a>
           {:else}
-            <a class="btn primary" href={routes.read}>Back to Read</a>
+            <a class="btn ghost" href={routes.read}>All levels</a>
           {/if}
-        </div>
-      </div>
+        {/snippet}
+      </Results>
     {:else if !item}
       <p>There is nothing to read in this level yet.</p>
       <p><a class="btn" href={routes.read}>Back to Read</a></p>
@@ -471,16 +482,10 @@
   .result { display: flex; align-items: center; gap: 10px; font-weight: 400; }
   .result :global(svg) { flex: none; }
 
-  .summary { display: grid; justify-items: center; gap: 10px; text-align: center; padding: 8px 0; }
-  .summary h2, .summary p { margin: 0; }
-  .score { font-size: 1.4rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-  .score b { font-size: 3.4rem; font-weight: 750; line-height: 1; color: var(--ink); }
-  .score.good b { color: var(--good); }
-  .missed-chars { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; margin-top: 6px !important; }
+  .missed-chars { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; margin: 0; }
   .missed-chars .pill { display: inline-flex; align-items: center; gap: 4px; text-decoration: none; font-weight: 700; }
   .missed-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 14px; width: 100%; }
   .missed-list li { display: grid; gap: 6px; justify-items: center; }
-  .summary .button-row { margin-top: 10px; }
 
   @media (max-width: 760px) {
     .compare span { min-width: 42px; height: 50px; font-size: 1.5rem; }

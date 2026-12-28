@@ -155,6 +155,22 @@ export interface Settings {
   spellListId: string;
   /** List Sign Five practice games use (its five-letter words); empty means built-in. */
   fiveListId: string;
+  /** Finished rounds, by mode, for the results screen (lib/rounds.ts). Missing until a first round. */
+  rounds?: Partial<Record<RoundMode, RoundStats>>;
+}
+
+/** The modes that end in a round with a score. */
+export type RoundMode = 'sums' | 'spell' | 'read' | 'freeRead' | 'review';
+
+export interface RoundStats {
+  played: number;
+  /** The best score in one round, in that mode's own units (sums right first try, words clean, …). */
+  best: number;
+  /** Days in a row, ending on `lastDay`, with at least one round finished. */
+  streak: number;
+  bestStreak: number;
+  /** The day of the last finished round, as YYYY-MM-DD. */
+  lastDay?: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {

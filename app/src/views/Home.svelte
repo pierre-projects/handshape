@@ -1,109 +1,46 @@
 <script lang="ts">
   // Today: a hero with the one next step and where you stand, then today's
   // plan (review, read, the daily word) ticked off as you go, then the other
-  // ways to practice.
+  // ways to practice. The plan itself is in lib/plan.ts, which the results
+  // screens use too, to offer the next step.
   import { onMount } from 'svelte';
-  import { getStore } from '../lib/app';
   import { content } from '../lib/content';
-  import { buildQueue } from '../lib/srs';
-  import { loadSettings } from '../lib/settings.svelte';
-  import { activityDates, streak } from '../lib/stats';
-  import { spellingSummary, type SpellingSummary } from '../lib/spelling';
-  import { dailyStatus, describeDaily, type DailyState } from '../lib/guess';
-  import { confusions, LEVELS, mixUpLetterCount, nextLevel, passedCount, type Level } from '../lib/receptive';
+  import { EMPTY_TODAY, loadToday, planSteps, plural, reviewMinutes, upNext as firstToDo, type TodayData } from '../lib/plan';
+  import { LEVELS } from '../lib/receptive';
   import { routes } from '../lib/routes';
   import Icon from '../components/Icon.svelte';
   import SignPicture from '../components/SignPicture.svelte';
 
-  let loaded = $state(false);
-  let due = $state(0);
-  let fresh = $state(0);
-  let newRemaining = $state(0);
-  let days = $state(0);
-  let started = $state(false);
-  let learned = $state(0);
-  let spelling = $state<SpellingSummary>();
-  let nextRead = $state<Level>();
-  let levelsPassed = $state(0);
-  /** Whether anything has been read in reading practice today. */
-  let readToday = $state(false);
-  let five = $state<{ state: DailyState; guesses: number }>({ state: 'unplayed', guesses: 0 });
+  let data = $state<TodayData>();
+  const loaded = $derived(!!data);
+  const due = $derived(data?.due ?? 0);
+  const fresh = $derived(data?.fresh ?? 0);
+  const newRemaining = $derived(data?.newRemaining ?? 0);
+  const days = $derived(data?.days ?? 0);
+  const started = $derived(data?.started ?? false);
+  const learned = $derived(data?.learned ?? 0);
+  const spelling = $derived(data?.spelling);
+
+  const nextRead = $derived(data?.nextRead);
+  const levelsPassed = $derived(data?.levelsPassed ?? 0);
+  const five = $derived(data?.five ?? { state: 'unplayed' as const, guesses: 0 });
 
   const total = content.items.length;
   const todo = $derived(due + fresh);
 
   onMount(async () => {
-    const store = await getStore();
-    const [cards, settings, reviews, attempts, signFive] = await Promise.all([
-      store.cards(),
-      loadSettings(),
-      store.reviews(),
-      store.attempts(),
-      store.signFive(),
-    ]);
-    const now = new Date();
-    const q = buildQueue(content.items, cards, { now, newItemsPerDay: settings.newItemsPerDay });
-    due = q.due.length;
-    fresh = new Set(q.fresh.map((c) => c.itemId)).size;
-    newRemaining = q.newRemaining;
-    days = streak(activityDates(reviews, attempts), now);
-    spelling = spellingSummary(attempts);
-    const levels = settings.readLevels ?? {};
-    nextRead = nextLevel(levels, mixUpLetterCount(confusions(attempts)));
-    levelsPassed = passedCount(levels);
-    readToday = attempts.some((a) => a.mode === 'receptive' && a.at.toDateString() === now.toDateString());
-    started = cards.size > 0;
-    learned = new Set([...cards.values()].map((c) => c.itemId)).size;
-    five = dailyStatus(signFive);
-    loaded = true;
+    data = await loadToday();
   });
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-  const minutes = $derived(Math.max(1, Math.round(todo / 4)));
-  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const minutes = $derived(data ? reviewMinutes(data) : 1);
 
   // Today's plan: three short things, in the order that works best.
-  const reviewDone = $derived(started && todo === 0);
-  const fiveDone = $derived(five.state === 'won' || five.state === 'lost');
-  const readHref = $derived(nextRead ? routes.readLevel(nextRead.id) : routes.readFree);
-  const plan = $derived([
-    {
-      id: 'review',
-      title: 'Review your signs',
-      detail: reviewDone
-        ? 'Done for today'
-        : !started
-          ? `${plural(fresh, 'new sign')} to meet · about 5 minutes`
-          : `${due && fresh ? `${due} to review, ${fresh} new` : due ? `${plural(due, 'sign')} to review` : `${plural(fresh, 'new sign')}`} · about ${plural(minutes, 'minute')}`,
-      href: routes.review,
-      done: reviewDone,
-      icon: 'review' as const,
-    },
-    {
-      id: 'read',
-      title: 'Read some fingerspelling',
-      detail: readToday
-        ? `Read today${nextRead ? ` · next level: ${nextRead.title}` : ''}`
-        : nextRead
-          ? `${levelsPassed || nextRead.id !== LEVELS[0].id ? 'Next level' : 'Start with'}: ${nextRead.title} · ten quick reads`
-          : 'Every level passed · free practice',
-      href: readHref,
-      done: readToday,
-      icon: 'eye' as const,
-    },
-    {
-      id: 'five',
-      title: 'Play Sign Five',
-      detail: describeDaily(five),
-      href: routes.signFive,
-      done: fiveDone,
-      icon: 'spell' as const,
-    },
-  ]);
+  const plan = $derived(planSteps(data ?? EMPTY_TODAY));
   const doneCount = $derived(plan.filter((p) => p.done).length);
   /** The first thing on the plan still to do. */
-  const upNext = $derived(plan.find((p) => !p.done));
+  const upNext = $derived(firstToDo(plan));
 </script>
 
 <section class="hero">

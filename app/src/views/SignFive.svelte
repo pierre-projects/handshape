@@ -19,6 +19,7 @@
   } from '../lib/guess';
   import LetterCam from '../components/LetterCam.svelte';
   import ShareDialog from '../components/ShareDialog.svelte';
+  import Results from '../components/Results.svelte';
   import ListPicker from '../components/ListPicker.svelte';
   import { fiveLetterWords, selectedList } from '../lib/lists';
   import SignPicture from '../components/SignPicture.svelte';
@@ -299,7 +300,7 @@
 
 <div class="five" class:phone>
   <header class="top">
-    <a class="back-link small" href={routes.practice}><Icon name="arrow-left" size={16} />Practice</a>
+    <a class="back-link small" href={routes.play}><Icon name="arrow-left" size={16} />Play</a>
     <div class="title-row">
       <div>
         <h1>Sign Five</h1>
@@ -372,37 +373,39 @@
     <aside class="side">
       {#if over}
         <section class="card result-card">
-          <p class="eyebrow">{won ? `Solved in ${guesses.length}` : 'Out of guesses'}</p>
-          <div class="answer-word" aria-label="The word was {answer}">
-            {#each answer as c}
-              <span class="ans-letter">
-                <span class="ans-pic"><SignPicture id={c.toLowerCase()} size="100%" {mirror} label={c} /></span>
-                <b>{c}</b>
-              </span>
-            {/each}
-          </div>
-          <div class="stats">
-            <div><b>{saved.stats.played}</b><span>Played</span></div>
-            <div><b>{winPct}%</b><span>Won</span></div>
-            <div><b>{saved.stats.streak}</b><span>Streak</span></div>
-            <div><b>{saved.stats.best}</b><span>Best</span></div>
-          </div>
-          <div class="dist" aria-label="Guess distribution">
-            {#each saved.stats.dist as n, i}
-              {@const max = Math.max(1, ...saved.stats.dist)}
-              <div class="bar-row">
-                <span>{i + 1}</span>
-                <span class="bar" class:this={won && guesses.length === i + 1} style="width: {Math.max(8, (n / max) * 100)}%">{n}</span>
-              </div>
-            {/each}
-          </div>
-          <div class="result-actions">
-            <button class="primary" onclick={() => (shareOpen = true)}><Icon name="arrow-right" size={14} />Share results</button>
-            <button onclick={() => newGame('practice')}><Icon name="play" size={14} />New practice word</button>
-            <a class="btn ghost" href={routes.spell}>Spell</a>
-          </div>
-          {#if signed}<p class="small muted signed-note">🤟 You fingerspelled {signed} of {guesses.length * WORD_LENGTH} letters to the camera.</p>{/if}
-
+          <Results
+            eyebrow={game === 'daily' ? "Today's word" : 'Practice word'}
+            title={won ? `${['Genius!', 'Brilliant!', 'Great!', 'Nice!', 'Good!', 'Phew!'][guesses.length - 1]} Solved in ${guesses.length}.` : `Out of guesses. The word was ${answer}.`}
+            perfect={won}
+            note={signed ? `🤟 You fingerspelled ${signed} of ${guesses.length * WORD_LENGTH} letters to the camera.` : undefined}
+            stats={[
+              { value: saved.stats.played, label: 'Played' },
+              { value: `${winPct}%`, label: 'Won' },
+              { value: saved.stats.streak, label: 'Streak' },
+              { value: saved.stats.best, label: 'Best' },
+            ]}
+            step={game === 'daily' ? 'five' : undefined}
+            again={{ label: 'New practice word', onclick: () => newGame('practice') }}
+            onShare={() => (shareOpen = true)}
+          >
+            <div class="answer-word" aria-label="The word was {answer}">
+              {#each answer as c}
+                <span class="ans-letter">
+                  <span class="ans-pic"><SignPicture id={c.toLowerCase()} size="100%" {mirror} label={c} /></span>
+                  <b>{c}</b>
+                </span>
+              {/each}
+            </div>
+            <div class="dist" aria-label="Guess distribution">
+              {#each saved.stats.dist as n, i}
+                {@const max = Math.max(1, ...saved.stats.dist)}
+                <div class="bar-row">
+                  <span>{i + 1}</span>
+                  <span class="bar" class:this={won && guesses.length === i + 1} style="width: {Math.max(8, (n / max) * 100)}%">{n}</span>
+                </div>
+              {/each}
+            </div>
+          </Results>
         </section>
       {:else if !phone}
         <section class="card cam-card">
@@ -588,9 +591,7 @@
   .cam-actions button { flex: 1; }
   .tip { margin: 0; }
 
-  .result-card { display: grid; gap: 14px; text-align: center; }
-  .result-card .eyebrow { margin: 0; }
-  .answer-word { display: flex; justify-content: center; gap: 6px; }
+  .answer-word { display: flex; justify-content: center; gap: 6px; width: 100%; }
   .ans-pic { width: 100%; aspect-ratio: 1; display: grid; place-items: center; overflow: hidden; }
   .ans-pic :global(img), .ans-pic :global(svg) { width: 100% !important; height: 100% !important; object-fit: contain; }
   .ans-letter {
@@ -599,17 +600,11 @@
     border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--paper);
   }
   .ans-letter b { font-size: 1.1rem; }
-  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-  .stats div { display: grid; }
-  .stats b { font-size: 1.4rem; font-variant-numeric: tabular-nums; }
-  .stats span { font-size: 0.75rem; color: var(--ink-3); }
-  .dist { display: grid; gap: 4px; text-align: left; }
+  .dist { display: grid; gap: 4px; width: 100%; text-align: left; }
   .bar-row { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; font-weight: 600; }
   .bar-row > span:first-child { width: 10px; color: var(--ink-3); }
   .bar { background: var(--surface-3); color: var(--ink-2); padding: 1px 6px; border-radius: 3px; text-align: right; }
   .bar.this { background: var(--hit); color: #fff; }
-  .result-actions { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
-  .signed-note { margin: 0; }
   .gesture { font-size: 1.05rem; line-height: 1; }
 
   .keyboard { margin-top: 18px; display: grid; gap: 6px; justify-items: center; }

@@ -8,6 +8,7 @@
   import Review from './views/Review.svelte';
   import Learn from './views/Learn.svelte';
   import PracticeHub from './views/PracticeHub.svelte';
+  import PlayHub from './views/PlayHub.svelte';
   import ReadDrill from './views/ReadDrill.svelte';
   import ReadHome from './views/ReadHome.svelte';
   import ReadSession from './views/ReadSession.svelte';
@@ -41,7 +42,7 @@
     return () => window.removeEventListener('hashchange', onHash);
   });
 
-  // The same four places on every screen size (lib/nav.ts), and the one this page sits under.
+  // The same five places on every screen size (lib/nav.ts), and the one this page sits under.
   const here = $derived(tabFor(route));
 </script>
 
@@ -74,6 +75,12 @@
         <Review more={route.param === 'more'} />
       {:else if route.name === 'learn'}
         <Learn itemId={route.param} />
+      {:else if route.name === 'play' && route.param === 'sign-five'}
+        <SignFive />
+      {:else if route.name === 'play' && route.param === 'sums'}
+        <SignSums />
+      {:else if route.name === 'play'}
+        <PlayHub />
       {:else if route.name === 'practice' && route.param === 'camera'}
         <CameraPractice startId={route.sub} />
       {:else if route.name === 'practice' && route.param === 'read' && route.sub === 'free'}
@@ -84,10 +91,6 @@
         <ReadHome />
       {:else if route.name === 'practice' && route.param === 'spell'}
         <SpellDrill />
-      {:else if route.name === 'practice' && route.param === 'sign-five'}
-        <SignFive />
-      {:else if route.name === 'practice' && route.param === 'sums'}
-        <SignSums />
       {:else if route.name === 'practice' && route.param === 'lists'}
         <WordLists listId={route.sub} />
       {:else if route.name === 'practice'}
@@ -187,7 +190,7 @@
     footer { padding-bottom: calc(var(--nav-h) + 32px + env(safe-area-inset-bottom)); }
     .tabbar {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(5, 1fr);
       position: fixed;
       left: 0;
       right: 0;
