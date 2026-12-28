@@ -90,23 +90,23 @@
 
   <section class="card">
     <h2>Good to know</h2>
-    <ul class="list">
-      <li>
-        <b>This is a start, not the whole language.</b> ASL has its own grammar, and uses movement, facial expression
-        and space. Handshape teaches the manual alphabet and numbers, which are one part of it.
-      </li>
+    <p>
+      This is only a start. ASL has its own grammar, and uses movement, facial expression and space. Handshape teaches
+      the manual alphabet and numbers, which are one part of it.
+    </p>
+    <ul class="list notes">
       {#if !reviewed}
         <li>
-          <b>The sign descriptions and drawings have not yet been reviewed by a Deaf signer.</b> Check what you learn
-          here with a Deaf teacher or a fluent signer when you can.
+          The sign descriptions and drawings have not yet been reviewed by a Deaf signer. Check what you learn here
+          with a Deaf teacher or a fluent signer when you can.
         </li>
       {/if}
       <li>
-        <b>The camera is a guide, not a judge.</b> It can't always see a thumb tucked behind the fingers, it works
+        The camera is not a judge and only a guide. It can't always see a thumb tucked behind the fingers, it works
         best in good light, and it is sometimes wrong. You can always grade yourself.
       </li>
-      <li><b>The best way to learn ASL is from Deaf people:</b> a class, a tutor or your local Deaf community.</li>
     </ul>
+    <p>The best way to learn ASL is from Deaf people: a class, a tutor or your local Deaf community.</p>
   </section>
 
   <section class="card">
@@ -134,6 +134,7 @@
   .list { margin: 0; padding-left: 20px; display: grid; gap: 8px; color: var(--ink-2); }
   .list b { color: var(--ink); }
   .start { margin-top: 16px !important; }
+  .notes { margin-bottom: 10px; }
   .coming { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; color: var(--ink-2); }
   .coming li { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 12px; align-items: baseline; }
   .coming b { color: var(--ink); }
