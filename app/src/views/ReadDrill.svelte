@@ -2,6 +2,7 @@
   // Free reading (#/practice/read/free): watch a word spelled one
   // letter at a time, then type it, word after word. Speed adapts: clean reads
   // speed up, misses slow down. Uses the built-in words or one of your lists.
+  // Ten words make a round, which ends on the results screen.
   import { onMount, tick } from 'svelte';
   import { getStore } from '../lib/app';
   import type { Store } from '../lib/db';
@@ -12,7 +13,9 @@
     spellableWords, spellingSummary,
   } from '../lib/spelling';
   import { canRead, drillWords, plural, showableLetters } from '../lib/fingerspell';
-  import { loadSettings, mirrored, prefs, updateSettings } from '../lib/settings.svelte';
+  import { loadSettings, mirrored, prefs, saveRound, updateSettings } from '../lib/settings.svelte';
+  import { currentStreak, type RoundStats } from '../lib/rounds';
+  import Results from '../components/Results.svelte';
   import type { SpellingAttempt } from '../lib/types';
   import DisplaySwitch from '../components/DisplaySwitch.svelte';
   import DrillPage from '../components/DrillPage.svelte';
@@ -23,7 +26,14 @@
   let store: Store;
   const settings = $derived(prefs.value);
   let attempts = $state<SpellingAttempt[]>([]);
-  let phase = $state<'idle' | 'playing' | 'answer' | 'feedback'>('idle');
+  let phase = $state<'idle' | 'playing' | 'answer' | 'feedback' | 'results'>('idle');
+  /** Words in a round. */
+  const ROUND = 10;
+  let roundLog = $state<{ word: string; correct: boolean }[]>([]);
+  let roundStats = $state<RoundStats>();
+  let newBest = $state(false);
+  /** Reading speed when the round began, to show how it moved. */
+  let roundStartSpeed = $state(0);
   let word = $state('');
   let recent: string[] = [];
   /** Bumped to play the word again. */
@@ -46,6 +56,8 @@
   const compare = $derived(chars.map((c, i) => ({ c, ok: normalizeWord(typed)[i] === c })));
   /** What kind of word is coming ("a name"), for the built-in words that say. */
   const hint = $derived(chosen.list ? undefined : content.wordHints.get(word));
+  const roundOver = $derived(roundLog.length >= ROUND);
+  const roundRight = $derived(roundLog.filter((w) => w.correct).length);
 
   onMount(async () => {
     store = await getStore();
@@ -55,11 +67,34 @@
 
   /** Starts the next word (favoring letters often misread), or a word picked from the list. */
   function next(pick?: string) {
+    if (roundOver && !pick) {
+      showResults();
+      return;
+    }
+    if (roundOver || !roundLog.length) {
+      roundLog = [];
+      roundStartSpeed = speed;
+    }
     word = pick ?? pickWord(words, stats, recent) ?? words[0];
     recent = [...recent.slice(-9), word];
     replays = 0;
     typed = '';
     play();
+  }
+
+  function showResults() {
+    phase = 'results';
+    roundStats = undefined;
+    newBest = false;
+    saveRound('freeRead', roundRight).then((r) => {
+      roundStats = r.stats;
+      newBest = r.newBest;
+    });
+  }
+
+  function newRound() {
+    roundLog = [];
+    next();
   }
 
   function stop() {
@@ -96,6 +131,7 @@
       word, mode: 'receptive', drill: 'word', correct: lastCorrect, typed: normalizeWord(typed),
       lettersPerSecond: speed, replays, at: new Date(),
     };
+    roundLog = [...roundLog, { word, correct: lastCorrect }];
     await store.addAttempt(attempt);
     attempts = [...attempts, attempt];
     await updateSettings({ receptiveSpeed: nextSpeed(speed, lastCorrect, replays) });
@@ -108,7 +144,10 @@
 
   function onKey(e: KeyboardEvent) {
     if (e.target instanceof HTMLInputElement || (e.key !== 'Enter' && e.key !== ' ')) return;
-    if (canRead && (phase === 'idle' || phase === 'feedback')) {
+    if (canRead && phase === 'results') {
+      e.preventDefault();
+      newRound();
+    } else if (canRead && (phase === 'idle' || phase === 'feedback')) {
       e.preventDefault();
       next();
     }
@@ -134,7 +173,7 @@
   {:else}
     <div class="toolbar">
       <span class="small muted">
-        {phase === 'idle' ? 'Ready' : phase === 'playing' ? 'Watch closely' : phase === 'answer' ? 'Your turn' : 'Result'}{#if replays && phase !== 'idle'} · {plural(replays, 'replay')}{/if}
+        {phase === 'idle' ? 'Ready' : phase === 'playing' ? 'Watch closely' : phase === 'answer' ? 'Your turn' : phase === 'results' ? 'Round over' : 'Result'}{#if replays && phase !== 'idle' && phase !== 'results'} · {plural(replays, 'replay')}{/if}{#if phase !== 'idle' && phase !== 'results'}{' · '}word {Math.min(roundLog.length + (phase === 'feedback' ? 0 : 1), ROUND)} of {ROUND}{/if}
       </span>
       <DisplaySwitch />
       <div class="speed" role="group" aria-label="Playback speed">
@@ -145,6 +184,34 @@
       </div>
     </div>
 
+    {#if phase === 'results'}
+      <Results
+        eyebrow="Round over"
+        title={roundRight === ROUND ? 'Every word read!' : roundRight >= ROUND - 2 ? 'Sharp reading.' : roundRight >= ROUND / 2 ? 'Good round.' : 'Tough round. It slowed down to help.'}
+        score={{ value: roundRight, total: ROUND, label: 'words read right' }}
+        perfect={roundRight === ROUND}
+        badge={newBest ? 'New best!' : undefined}
+        note={speed > roundStartSpeed
+          ? `You sped up from ${roundStartSpeed.toFixed(1)} to ${speed.toFixed(1)} letters a second.`
+          : speed < roundStartSpeed
+            ? `It slowed to ${speed.toFixed(1)} letters a second to help.`
+            : `You read at ${speed.toFixed(1)} letters a second.`}
+        stats={roundStats
+          ? [
+              { value: `${roundStats.best}/${ROUND}`, label: 'Best round' },
+              { value: currentStreak(roundStats), label: 'Day streak' },
+              { value: lettersPerSecondToWpm(speed), label: 'wpm now' },
+            ]
+          : []}
+        step="read"
+        again={{ label: 'Next round', onclick: newRound, key: 'Enter' }}
+        shareText={`Handshape free reading: ${roundRight}/${ROUND} fingerspelled words read at ${speed.toFixed(1)} letters/s ${roundLog.map((w) => (w.correct ? '🟩' : '⬜')).join('')}`}
+      >
+        <ul class="round-words">
+          {#each roundLog as w}<li class:ok={w.correct}>{w.word}</li>{/each}
+        </ul>
+      </Results>
+    {:else}
     <div class="screen" aria-live="off">
       {#if hint && (phase === 'playing' || phase === 'answer')}<span class="hint">Hint: {hint}</span>{/if}
       {#if phase === 'playing'}
@@ -162,7 +229,7 @@
           <ol class="steps">
             <li><span>1</span>Watch a word spelled one letter at a time.</li>
             <li><span>2</span>Type the word you saw. Replay if you need to, slower if it helps.</li>
-            <li><span>3</span>Read cleanly and it speeds up; miss and it slows down.</li>
+            <li><span>3</span>Read cleanly and it speeds up; miss and it slows down. Ten words make a round.</li>
           </ol>
           <button class="primary lg" onclick={() => next()}><Icon name="play" size={16} />Start <kbd>Enter</kbd></button>
         </div>
@@ -206,10 +273,11 @@
       {/if}
       <div class="button-row">
         <button onclick={() => play('feedback', true)}><Icon name="play" size={14} />Watch again, slowly</button>
-        <button class="primary" onclick={() => next()}>Next word <kbd>Enter</kbd></button>
+        <button class="primary" onclick={() => next()}>{roundOver ? 'See your round' : 'Next word'} <kbd>Enter</kbd></button>
       </div>
     {:else if phase === 'playing'}
       <div class="button-row"><button class="ghost small" onclick={stop}>Stop</button></div>
+    {/if}
     {/if}
   {/if}
 </DrillPage>
@@ -246,6 +314,12 @@
   .result { display: flex; align-items: center; gap: 10px; font-weight: 400; }
   .result :global(svg) { flex: none; }
 
+  .round-words { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+  .round-words li {
+    padding: 4px 10px; border-radius: 999px; font-weight: 700; font-size: 0.9rem;
+    background: var(--bad-soft); color: var(--bad);
+  }
+  .round-words li.ok { background: var(--good-soft); color: var(--good); }
   @media (max-width: 760px) {
     .compare span { width: 42px; height: 50px; font-size: 1.5rem; }
     .answer { flex-wrap: wrap; }

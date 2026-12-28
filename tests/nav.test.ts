@@ -6,8 +6,8 @@ const tabOf = (hash: string): TabId | undefined => tabFor(parseRoute(hash));
 const ids = tabs.map((t) => t.id);
 
 describe('the main navigation', () => {
-  it('has four tabs, in this order', () => {
-    expect(tabs.map((t) => t.label)).toEqual(['Today', 'Learn', 'Practice', 'Progress']);
+  it('has five tabs, in this order', () => {
+    expect(tabs.map((t) => t.label)).toEqual(['Today', 'Play', 'Practice', 'Learn', 'Progress']);
     expect(new Set(ids).size).toBe(tabs.length);
   });
 
@@ -38,13 +38,22 @@ describe('the main navigation', () => {
     expect(tabOf(routes.sign('10'))).toBe('learn');
   });
 
-  it('keeps every way to practice under Practice, camera practice included', () => {
+  it('keeps every drill under Practice, camera practice included', () => {
     for (const hash of [
       routes.camera, routes.cameraSign('a'), routes.cameraNumbers, routes.read, routes.readLevel('letters-1'),
-      routes.readFree, routes.spell, routes.signFive, routes.sums,
+      routes.readFree, routes.spell,
     ]) {
       expect(tabOf(hash), hash).toBe('practice');
     }
+  });
+
+  it('keeps the games under Play', () => {
+    for (const hash of [routes.play, routes.signFive, routes.sums]) expect(tabOf(hash), hash).toBe('play');
+  });
+
+  it('keeps an old link to a game under Play once it is redirected', () => {
+    expect(tabOf('#/practice/sign-five')).toBe('play');
+    expect(tabOf('#/practice/sums')).toBe('play');
   });
 
   it('keeps word lists under Practice, where they are used', () => {

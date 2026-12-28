@@ -10,7 +10,9 @@
   import { isCheckable } from '../lib/engine/handshapes';
   import HandCheck from '../components/HandCheck.svelte';
   import type { StoredCard } from '../lib/types';
-  import { loadSettings, prefs } from '../lib/settings.svelte';
+  import { loadSettings, prefs, saveRound } from '../lib/settings.svelte';
+  import { currentStreak, type RoundStats } from '../lib/rounds';
+  import Results from '../components/Results.svelte';
   import SignDetail from '../components/SignDetail.svelte';
   import SignMedia from '../components/SignMedia.svelte';
   import CameraMirror from '../components/CameraMirror.svelte';
@@ -38,6 +40,7 @@
   /** Grades given this sitting, for the summary. */
   let tally = $state({ again: 0, hard: 0, good: 0, easy: 0 });
   let busy = false;
+  let roundStats = $state<RoundStats>();
 
   const item = $derived(card ? content.byId.get(card.itemId) : undefined);
   const isNew = $derived(card?.fsrs.state === State.New);
@@ -125,7 +128,10 @@
       const key = rating === Rating.Again ? 'again' : rating === Rating.Hard ? 'hard' : rating === Rating.Good ? 'good' : 'easy';
       tally[key]++;
       await show();
-      if (!card) nextDue = await nextDueDate();
+      if (!card) {
+        saveRound('review', knewIt).then((r) => (roundStats = r.stats));
+        nextDue = await nextDueDate();
+      }
     } finally {
       busy = false;
     }
@@ -157,30 +163,38 @@
   <p class="muted loading-note">Loading…</p>
 {:else if !card || !item}
   <section class="card done">
-    <span class="done-icon"><Icon name="check" size={36} /></span>
-    <h1>{session.done > 0 ? 'Session complete' : 'Nothing due right now'}</h1>
-    {#if graded > 0}
-      <p class="muted">You worked through {graded} {graded === 1 ? 'card' : 'cards'}.</p>
-      <div class="summary">
-        <div class="stat good"><b>{knewIt}</b><span>Knew it</span></div>
-        <div class="stat bad"><b>{tally.again}</b><span>Again</span></div>
-        <div class="stat"><b>{Math.round((knewIt / graded) * 100)}%</b><span>Recall</span></div>
-      </div>
-    {:else}
-      <p class="muted">You're all caught up. New cards unlock each day.</p>
-    {/if}
-    {#if nextDue}
-      <p class="next small">
-        <Icon name="review" size={16} />Next review <b>{describeInterval(nextDue.getTime() - Date.now())}</b>
-      </p>
-    {/if}
-    <div class="row center actions">
-      {#if newRemaining > 0}
-        <button class="primary" onclick={() => start(settings!.newItemsPerDay, 5)}><Icon name="plus" size={16} />Learn 5 more signs</button>
+    <Results
+      eyebrow={session.done > 0 ? 'Session complete' : 'All caught up'}
+      title={graded === 0
+        ? 'Nothing due right now'
+        : knewIt === graded
+          ? 'You knew every one.'
+          : knewIt / graded >= 0.8
+            ? 'Strong session.'
+            : 'Good work. The tricky ones come back sooner.'}
+      score={graded > 0 ? { value: knewIt, total: graded, label: 'knew it' } : undefined}
+      perfect={graded > 0 && knewIt === graded}
+      note={graded > 0 ? undefined : "You're all caught up. New cards unlock each day."}
+      stats={graded > 0
+        ? [
+            { value: `${Math.round((knewIt / graded) * 100)}%`, label: 'Recall' },
+            { value: tally.again, label: 'Again' },
+            ...(roundStats ? [{ value: currentStreak(roundStats), label: 'Day streak' }] : []),
+          ]
+        : []}
+      step="review"
+      again={newRemaining > 0 ? { label: 'Learn 5 more signs', onclick: () => start(settings!.newItemsPerDay, 5) } : undefined}
+    >
+      {#if nextDue}
+        <p class="next small">
+          <Icon name="review" size={16} />Next review <b>{describeInterval(nextDue.getTime() - Date.now())}</b>
+        </p>
       {/if}
-      <a class="btn" class:primary={newRemaining === 0} href={routes.practice}>Practice</a>
-      <a class="btn ghost" href={routes.home}>Back to Today</a>
-    </div>
+
+      {#snippet actions()}
+        <a class="btn ghost" href={routes.home}>Back to Today</a>
+      {/snippet}
+    </Results>
   </section>
 {:else}
   <div class="session-bar">
@@ -323,26 +337,8 @@
   .result.bad { background: var(--bad-soft); color: var(--bad); }
   .result.neutral { background: var(--surface-2); color: var(--ink-2); }
 
-  .done { display: grid; justify-items: center; gap: 10px; text-align: center; padding: 40px 24px; }
-  .done h1 { margin: 6px 0 0; }
-  .done p { margin: 0; }
-  .done-icon {
-    display: grid;
-    place-items: center;
-    width: 72px;
-    height: 72px;
-    border-radius: 50%;
-    background: var(--good-soft);
-    color: var(--good);
-  }
-  .summary { display: grid; grid-template-columns: repeat(3, minmax(92px, 1fr)); gap: 10px; margin: 8px 0; }
-  .stat { display: grid; gap: 2px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
-  .stat b { font-size: 1.5rem; font-variant-numeric: tabular-nums; line-height: 1.1; }
-  .stat span { font-size: 0.78rem; color: var(--ink-3); font-weight: 600; }
-  .stat.good b { color: var(--good); }
-  .stat.bad b { color: var(--bad); }
-  .next { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); }
-  .actions { margin-top: 10px; flex-wrap: wrap; }
+  .done { padding: 32px 24px; }
+  .next { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--ink-2); }
 
   .grade-dock {
     position: sticky;
@@ -370,9 +366,5 @@
     .sign-prompt { padding: 14px 0 6px; }
     .sign-prompt .primary { width: 100%; }
     .done { padding: 28px 16px; }
-    .summary { grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
-    .stat { padding: 10px 6px; }
-    .actions { width: 100%; }
-    .actions > * { flex: 1 1 100%; justify-content: center; }
   }
 </style>

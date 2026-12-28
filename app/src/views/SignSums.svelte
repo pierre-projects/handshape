@@ -3,11 +3,14 @@
   // signs its answer, a number from 0 to 10. There is no picture to copy, so
   // the handshape has to be recalled. The camera reads numbers only here, so a
   // 2 is never taken for a V; tapping the number works too, for when there is
-  // no camera. Nothing is saved: a round is ten sums and a score at the end.
+  // no camera. A round is ten sums and a score at the end; only the round's
+  // score is kept, for your best round and day streak.
   import { onDestroy, onMount } from 'svelte';
   import { routes } from '../lib/routes';
   import { content } from '../lib/content';
-  import { loadSettings, mirrored, prefs } from '../lib/settings.svelte';
+  import { loadSettings, mirrored, prefs, saveRound } from '../lib/settings.svelte';
+  import { currentStreak, type RoundStats } from '../lib/rounds';
+  import Results from '../components/Results.svelte';
   import { ANSWERS, firstTry, makeRound, ROUND_LENGTH, roundMessage, sumSpoken, sumText, type Sum, type SumResult } from '../lib/sums';
   import { createDemoLoop } from '../lib/demo.svelte';
   import DrillIntro from '../components/DrillIntro.svelte';
@@ -40,6 +43,9 @@
   let reveal = $state<'right' | 'skipped'>();
   let shake = $state(false);
   let nextTimer: ReturnType<typeof setTimeout> | undefined;
+  /** This mode's rounds, once the round just played is saved. */
+  let roundStats = $state<RoundStats>();
+  let newBest = $state(false);
 
   const sum = $derived(round[index]);
   const answerId = $derived(sum ? String(sum.answer) : '');
@@ -150,6 +156,12 @@
     clearTimeout(nextTimer);
     if (index + 1 >= round.length) {
       phase = 'done';
+      roundStats = undefined;
+      newBest = false;
+      saveRound('sums', clean).then((r) => {
+        roundStats = r.stats;
+        newBest = r.newBest;
+      });
       return;
     }
     index++;
@@ -177,7 +189,7 @@
 
 <svelte:window onkeydown={onKey} onscroll={peek.hide} />
 
-<DrillPage kind="spell" title="Sign the answer" subtitle="Numbers 0 to 10 · {ROUND_LENGTH} sums a round" lists={false}>
+<DrillPage kind="spell" title="Sign the answer" subtitle="Numbers 0 to 10 · {ROUND_LENGTH} sums a round" lists={false} back={{ href: routes.play, label: 'Play' }}>
   {#if phase === 'idle'}
     <DrillIntro label="How a sum goes" caption={demoSolved ? `You sign ${demoSum.answer}` : 'What would you sign?'}>
       <ol class="steps">
@@ -271,16 +283,23 @@
       </div>
     </div>
   {:else}
-    <div class="done">
-      <div class="score" class:perfect={clean === results.length}>
-        <span class="score-num">{clean}<small>/{results.length}</small></span>
-        <span>right first try</span>
-      </div>
-      <p class="center verdict">{roundMessage(results)}</p>
-      {#if signed}
-        <p class="small muted center">You signed {signed} of {results.length} answers to the camera.</p>
-      {/if}
-
+    <Results
+      eyebrow="Round over"
+      title={roundMessage(results)}
+      score={{ value: clean, total: results.length, label: 'right first try' }}
+      perfect={clean === results.length}
+      badge={newBest ? 'New best!' : undefined}
+      note={signed ? `You signed ${signed} of ${results.length} answers to the camera.` : undefined}
+      stats={roundStats
+        ? [
+            { value: roundStats.best, label: 'Best round' },
+            { value: currentStreak(roundStats), label: 'Day streak' },
+            { value: roundStats.played, label: 'Rounds' },
+          ]
+        : []}
+      again={{ label: 'Play again', onclick: start, key: 'Enter' }}
+      shareText={`Sign the answer: ${clean}/${results.length} right first try ${results.map((r) => (firstTry(r) ? '🟩' : r.misses ? '🟨' : '⬜')).join('')}`}
+    >
       <ul class="recap">
         {#each results as r}
           <li class:clean={firstTry(r)}>
@@ -293,11 +312,10 @@
         {/each}
       </ul>
 
-      <div class="button-row">
+      {#snippet actions()}
         <a class="btn ghost" href={routes.learn}>See the numbers in Learn</a>
-        <button class="primary" onclick={start}><Icon name="play" size={14} />Play again <kbd>Enter</kbd></button>
-      </div>
-    </div>
+      {/snippet}
+    </Results>
   {/if}
 
   {#if peek.current}
@@ -359,13 +377,6 @@
   .num.hit:disabled { opacity: 1; background: var(--good-soft); border-color: var(--good); color: var(--good); }
   .button-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 
-  .done { display: grid; gap: 12px; justify-items: center; padding: 12px 0 4px; }
-  .done p { margin: 0; }
-  .score { display: grid; justify-items: center; gap: 2px; color: var(--ink-2); font-weight: 600; }
-  .score-num { font-size: 3rem; font-weight: 750; line-height: 1; color: var(--m); font-variant-numeric: tabular-nums; }
-  .score-num small { font-size: 1.4rem; color: var(--ink-3); }
-  .score.perfect .score-num { color: var(--good); }
-  .verdict { font-weight: 600; }
   .recap {
     list-style: none; margin: 4px 0; padding: 0; width: min(100%, 520px);
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;

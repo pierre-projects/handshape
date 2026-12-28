@@ -1,13 +1,16 @@
 <script lang="ts">
   // Spell (#/practice/spell): see a word and fingerspell it. The
-  // camera checks one letter at a time and moves on when it matches; at the
-  // end you see how many letters you got.
+  // camera checks one letter at a time and moves on when it matches; after
+  // each word you see how many letters you got. Five words make a round, which
+  // ends on the results screen.
   import { onMount } from 'svelte';
   import { getStore } from '../lib/app';
   import type { Store } from '../lib/db';
   import { normalizeWord, pickWord, spellingSummary } from '../lib/spelling';
   import { drillWords, letters, plural } from '../lib/fingerspell';
-  import { loadSettings, mirrored, prefs } from '../lib/settings.svelte';
+  import { loadSettings, mirrored, prefs, saveRound } from '../lib/settings.svelte';
+  import { currentStreak, type RoundStats } from '../lib/rounds';
+  import Results from '../components/Results.svelte';
   import type { SpellingAttempt } from '../lib/types';
   import { createDemoLoop } from '../lib/demo.svelte';
   import DrillIntro from '../components/DrillIntro.svelte';
@@ -19,7 +22,13 @@
   let store: Store;
   const settings = $derived(prefs.value);
   let attempts = $state<SpellingAttempt[]>([]);
-  let phase = $state<'idle' | 'signing' | 'feedback'>('idle');
+  let phase = $state<'idle' | 'signing' | 'feedback' | 'results'>('idle');
+  /** Words in a round. */
+  const ROUND = 5;
+  /** This round's words so far, as they were scored. */
+  let roundLog = $state<{ word: string; clean: boolean; got?: number; total: number }[]>([]);
+  let roundStats = $state<RoundStats>();
+  let newBest = $state(false);
   let word = $state('');
   let recent: string[] = [];
   let startedAt = 0;
@@ -30,6 +39,8 @@
   let round = $state(0);
   let saved = $state(false);
   let hints = $state(false);
+  /** The word on screen is being tried again, so its score replaces the last one. */
+  let retried = $state(false);
 
   const chars = $derived(normalizeWord(word).split(''));
   const currentId = $derived(letters.get(chars[pos] ?? '')?.id);
@@ -37,6 +48,8 @@
   /** The camera confirmed at least one letter, so its score can be trusted. */
   const scored = $derived(got > 0);
   const summary = $derived(spellingSummary(attempts));
+  const roundOver = $derived(roundLog.length >= ROUND);
+  const roundClean = $derived(roundLog.filter((w) => w.clean).length);
 
   // The start screen's preview: a short word spelled a letter at a time, each
   // box turning green as its letter is matched, then the next word.
@@ -56,8 +69,14 @@
     attempts = await store.attempts();
   });
 
-  /** Starts the next word, or a word picked from the list. */
+  /** Starts the next word, or a word picked from the list. After the round's last word, shows the results. */
   function next(pick?: string) {
+    if (roundOver && !pick) {
+      showResults();
+      return;
+    }
+    if (roundOver) roundLog = [];
+    retried = false;
     const words = drillWords(settings).words;
     word = pick ?? pickWord(words, new Map(), recent) ?? words[0];
     recent = [...recent.slice(-9), word];
@@ -100,9 +119,28 @@
     if (scored) record(got === chars.length);
   }
 
+  function showResults() {
+    phase = 'results';
+    roundStats = undefined;
+    newBest = false;
+    saveRound('spell', roundClean).then((r) => {
+      roundStats = r.stats;
+      newBest = r.newBest;
+    });
+  }
+
+  function newRound() {
+    roundLog = [];
+    next();
+  }
+
   async function record(clean: boolean) {
     if (saved) return;
     saved = true;
+    // "Try again" on the same word replaces its score in the round instead of adding a word.
+    const entry = { word, clean, got: scored ? got : undefined, total: chars.length };
+    roundLog = retried && roundLog.at(-1)?.word === word ? [...roundLog.slice(0, -1), entry] : [...roundLog, entry];
+    retried = false;
     const attempt: SpellingAttempt = {
       word, mode: 'expressive', correct: clean,
       lettersPerSecond: Math.round((word.length / Math.max(elapsed, 0.1)) * 100) / 100,
@@ -124,7 +162,10 @@
       return;
     }
     if (e.key !== 'Enter' && e.key !== ' ') return;
-    if (phase === 'idle' || (phase === 'feedback' && scored)) {
+    if (phase === 'results') {
+      e.preventDefault();
+      newRound();
+    } else if (phase === 'idle' || (phase === 'feedback' && scored)) {
       e.preventDefault();
       next();
     } else if (phase === 'signing') {
@@ -143,12 +184,39 @@
   activeWord={phase !== 'idle' ? word : undefined}
   onPlay={next}
 >
-  {#if phase === 'idle'}
+  {#if phase === 'results'}
+    <Results
+      eyebrow="Round over"
+      title={roundClean === ROUND ? 'Every word clean!' : roundClean >= ROUND - 1 ? 'So close to a clean sweep.' : roundClean ? 'Good round. Keep at it.' : 'Tricky ones. They get easier.'}
+      score={{ value: roundClean, total: ROUND, label: 'words spelled clean' }}
+      perfect={roundClean === ROUND}
+      badge={newBest ? 'New best!' : undefined}
+      note={summary.spell.lettersPerSecond ? `Lately you spell ${summary.spell.lettersPerSecond.toFixed(1)} letters a second.` : undefined}
+      stats={roundStats
+        ? [
+            { value: `${roundStats.best}/${ROUND}`, label: 'Best round' },
+            { value: currentStreak(roundStats), label: 'Day streak' },
+            { value: roundStats.played, label: 'Rounds' },
+          ]
+        : []}
+      again={{ label: 'Next round', onclick: newRound, key: 'Enter' }}
+      shareText={`Handshape Spell: ${roundClean}/${ROUND} words fingerspelled clean ${roundLog.map((w) => (w.clean ? '🟩' : '🟨')).join('')}`}
+    >
+      <ul class="round-words">
+        {#each roundLog as w}
+          <li class:clean={w.clean}>
+            <b>{w.word}</b>
+            <span class="small">{w.clean ? 'Clean' : w.got !== undefined ? `${w.got} of ${w.total} letters` : 'Stumbled'}</span>
+          </li>
+        {/each}
+      </ul>
+    </Results>
+  {:else if phase === 'idle'}
     <DrillIntro label="How a word goes" caption={demoLetter ? `You sign ${demoLetter}` : 'Every letter matched'}>
       <ol class="steps">
         <li><span>1</span>Turn on your camera and keep your hand in view.</li>
         <li><span>2</span>Fingerspell the word. Each letter turns green when the camera matches it.</li>
-        <li><span>3</span>Stuck on a letter? Skip it or show its handshape.</li>
+        <li><span>3</span>Stuck on a letter? Skip it or show its handshape. Five words make a round.</li>
       </ol>
       <button class="primary lg" onclick={() => next()}><Icon name="play" size={16} />Start <kbd>Enter</kbd></button>
 
@@ -182,7 +250,9 @@
         </div>
 
         {#if phase === 'signing'}
-          <p class="muted small center">Sign <b class="now-letter">{chars[pos]}</b> · letter {pos + 1} of {chars.length}</p>
+          <p class="muted small center">
+            Sign <b class="now-letter">{chars[pos]}</b> · letter {pos + 1} of {chars.length} · word {Math.min(roundLog.length + (retried ? 0 : 1), ROUND)} of {ROUND}
+          </p>
           {#if hints && currentId}
             <div class="hint-now">
               <SignPicture id={currentId} size={120} mirror={mirrored(settings)} label="How to sign {chars[pos]}" />
@@ -203,8 +273,8 @@
             {#if got < chars.length}· missed {chars.filter((_, i) => !results[i]).join(', ')}{/if}
           </p>
           <div class="button-row">
-            <button onclick={start}>Try again</button>
-            <button class="primary" onclick={() => next()}>Next word <kbd>Enter</kbd></button>
+            <button onclick={() => { retried = true; start(); }}>Try again</button>
+            <button class="primary" onclick={() => next()}>{roundOver ? 'See your round' : 'Next word'} <kbd>Enter</kbd></button>
           </div>
         {:else}
           <p class="muted small center">
@@ -257,6 +327,14 @@
   .score-num { font-size: 3rem; font-weight: 750; line-height: 1; color: var(--m); font-variant-numeric: tabular-nums; }
   .score-num small { font-size: 1.4rem; color: var(--ink-3); }
   .score.perfect .score-num { color: var(--good); }
+  .round-words { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; width: min(100%, 360px); }
+  .round-words li {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px;
+    border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface);
+  }
+  .round-words li .small { color: var(--ink-3); }
+  .round-words li.clean { border-color: color-mix(in srgb, var(--good) 35%, var(--line)); background: var(--good-soft); }
+  .round-words li.clean .small { color: var(--good); }
   @media (max-width: 760px) {
     .stage { grid-template-columns: 1fr; }
     .box { width: 42px; height: 50px; font-size: 1.5rem; }
